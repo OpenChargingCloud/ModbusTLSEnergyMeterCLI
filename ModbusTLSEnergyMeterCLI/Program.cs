@@ -236,7 +236,9 @@ namespace cloud.charging.open.EnergyMeters.ModbusTLS.CLI
                                             $"port below 1024 where one of its ports is - {DefaultPort} is. Started by systemd there " +
                                              "is no prompt; the command line is served over SSH alone.");
             Switch(MeterSystemdUnit.SocketSwitch, "write the .socket unit beside it instead of starting the meter: its ports - Modbus/TLS, the " +
-                                            "web interface and SSH - held by systemd and handed over when it starts the meter (socket " +
+                                            "web interface, SSH and, where the configuration file of the service (--config, or the one in its " +
+                                            "state directory) switches it on, the WebSocket server of what reads the meter - held by systemd " +
+                                            "and handed over when it starts the meter (socket " +
                                             "activation). They are open before the meter is and stay open while it restarts, and " +
                                            $"{DefaultPort} wants no capability then.");
             Console.WriteLine();
@@ -653,9 +655,28 @@ namespace cloud.charging.open.EnergyMeters.ModbusTLS.CLI
             // capability of the service, and stays open while it restarts.
             if (systemdSocket)
             {
+
+                // The port of what reads the meter is the configuration file's:
+                // the one the service is started with, read as it reads it.
+                var serviceConfig = MeterSystemdUnit.ConfigFileOf(configFilePath);
+
+                if (!ModbusTLSEnergyMeter.TryReadMeterReaderServer(new WWCPConfigFile(serviceConfig), out var meterReaders, out var refused))
+                {
+                    NodeProgram.Say(Console.Error, $"{MeterSystemdUnit.SocketSwitch}: {refused}");
+                    return 2;
+                }
+
+                Console.Error.WriteLine(MeterSystemdUnit.MeterReadersListenOf(meterReaders) is String readersOn
+                                            ? $"The WebSocket server of what reads the meter, switched on in '{serviceConfig}': {readersOn}."
+                                            : File.Exists(serviceConfig)
+                                                  ? $"'{serviceConfig}' switches no WebSocket server of what reads the meter on: its port is not held."
+                                                  : $"There is no '{serviceConfig}' yet, so no WebSocket server of what reads the meter: its port is not held.");
+
                 Console.Out.Write(MeterSystemdUnit.SocketOf(IPPort.Parse(port), httpPort, sshPort, noSSH, anyAddress,
-                                                            listenAddress is null ? null : address));
+                                                            listenAddress is null ? null : address,
+                                                            meterReaders));
                 return 0;
+
             }
 
             #endregion

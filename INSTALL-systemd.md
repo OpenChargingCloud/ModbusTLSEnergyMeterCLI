@@ -182,10 +182,28 @@ with `--any` on every address of IPv4 and IPv6. Then
 - 802 is bound by systemd, and the capability of the service is no longer
   used for it.
 
+Where the meter's configuration file switches the WebSocket server of what
+reads the meter on (`webSocketServer`), its port is held as well:
+`--systemd-socket` reads the file the service is started with -
+`/var/lib/modbustlsenergymeter/configuration.json`, or the one `--config`
+names - and says on the terminal what it found. Switched on, or moved to
+another port, later, the `.socket` unit is written again:
+
+```bash
+systemctl stop modbustlsenergymeter.socket
+systemctl stop modbustlsenergymeter
+/opt/modbustlsenergymeter/ModbusTLSEnergyMeterCLI --systemd-socket --any \
+    > /etc/systemd/system/modbustlsenergymeter.socket
+systemctl daemon-reload
+systemctl start modbustlsenergymeter.socket
+systemctl start modbustlsenergymeter
+```
+
+Until then the meter opens that port itself, as it does without socket
+activation.
+
 The journal says `Modbus/TLS accepts on the socket systemd handed over`, and
-names every socket that no listener of the meter took: a port of the
-configuration file - the `webSocketServer` of what reads the meter - goes into
-the `.socket` unit as one more `ListenStream=` line by hand.
+names every socket that no listener of the meter took.
 
 With the socket enabled, `systemctl stop modbustlsenergymeter` alone does not
 keep the meter stopped - the next connection starts it again. Stop the

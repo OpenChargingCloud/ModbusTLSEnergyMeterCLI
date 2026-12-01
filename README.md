@@ -444,9 +444,10 @@ The client certificates of the PKI the first start built are in
 
 systemd can also hold the ports itself and hand them over when it starts the
 meter (socket activation): `--systemd-socket` writes that `.socket` unit, with
-Modbus/TLS, the web interface and SSH. The ports then stay open while the
-meter restarts, a reader that connects meanwhile waits rather than being
-refused, and 802 is bound by systemd - see
+Modbus/TLS, the web interface, SSH and - where the meter's configuration file
+switches it on - the WebSocket server of what reads the meter. The ports then
+stay open while the meter restarts, a reader that connects meanwhile waits
+rather than being refused, and 802 is bound by systemd - see
 [INSTALL-systemd.md](INSTALL-systemd.md#holding-the-ports-in-systemd-optional).
 
 
