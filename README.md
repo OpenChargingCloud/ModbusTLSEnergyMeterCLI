@@ -442,6 +442,13 @@ Started by systemd, the meter
 The client certificates of the PKI the first start built are in
 `/var/lib/modbustlsenergymeter/pki`, readable by root.
 
+systemd can also hold the ports itself and hand them over when it starts the
+meter (socket activation): `--systemd-socket` writes that `.socket` unit, with
+Modbus/TLS, the web interface and SSH. The ports then stay open while the
+meter restarts, a reader that connects meanwhile waits rather than being
+refused, and 802 is bound by systemd - see
+[INSTALL-systemd.md](INSTALL-systemd.md#holding-the-ports-in-systemd-optional).
+
 
 ## Reaching it from another machine
 

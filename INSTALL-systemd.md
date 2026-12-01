@@ -154,6 +154,44 @@ Metrological log page of the web interface checks it, and so does
 ```
 
 
+## Holding the ports in systemd (optional)
+
+systemd can hold the meter's ports itself and hand them over when it starts
+the meter (socket activation). `--systemd-socket` writes that `.socket` unit -
+with the same address switches as the service, `--any` or `--listen`, and the
+same ports:
+
+```bash
+/opt/modbustlsenergymeter/ModbusTLSEnergyMeterCLI --systemd-socket --any \
+    > /etc/systemd/system/modbustlsenergymeter.socket
+systemctl daemon-reload
+systemctl stop modbustlsenergymeter
+systemctl enable --now modbustlsenergymeter.socket
+systemctl start modbustlsenergymeter
+```
+
+The meter is stopped first: while it runs it has the ports, and systemd could
+not bind them.
+
+It holds Modbus/TLS (802), the web interface and SSH - on 127.0.0.1, or
+with `--any` on every address of IPv4 and IPv6. Then
+
+- the ports are open before the meter is, and stay open while it restarts: a
+  reader that connects meanwhile waits rather than being refused,
+- a meter that is not running is started by the first connection,
+- 802 is bound by systemd, and the capability of the service is no longer
+  used for it.
+
+The journal says `Modbus/TLS accepts on the socket systemd handed over`, and
+names every socket that no listener of the meter took: a port of the
+configuration file - the `webSocketServer` of what reads the meter - goes into
+the `.socket` unit as one more `ListenStream=` line by hand.
+
+With the socket enabled, `systemctl stop modbustlsenergymeter` alone does not
+keep the meter stopped - the next connection starts it again. Stop the
+socket first, as updating and removing below say.
+
+
 ## Updating
 
 ```bash
@@ -165,6 +203,10 @@ dotnet publish ModbusTLSEnergyMeterCLI --configuration Release --runtime linux-x
     --output /opt/modbustlsenergymeter
 systemctl start modbustlsenergymeter
 ```
+
+With the ports held by systemd, stop `modbustlsenergymeter.socket` first as
+well, and start it again last - or the first reader to connect starts the meter
+halfway through.
 
 What the meter keeps - its PKI, accounts, configuration, SSH host key and log
 book - is in `/var/lib` and `/var/log` and stays as it is. Write the unit again
@@ -180,6 +222,10 @@ rm /etc/systemd/system/modbustlsenergymeter.service
 systemctl daemon-reload
 rm -rf /opt/modbustlsenergymeter /etc/modbustlsenergymeter
 ```
+
+With the ports held by systemd, `systemctl disable --now
+modbustlsenergymeter.socket` and remove `modbustlsenergymeter.socket` too,
+before the rest.
 
 That leaves what it kept. Only when that is no longer wanted - the log book is
 evidence:

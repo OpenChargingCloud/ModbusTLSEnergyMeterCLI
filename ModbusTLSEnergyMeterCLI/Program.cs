@@ -235,11 +235,15 @@ namespace cloud.charging.open.EnergyMeters.ModbusTLS.CLI
                                             $"/var/log/{SystemdUnit.NameOf(MeterSystemdUnit.Usage)}, and the capability to bind a " +
                                             $"port below 1024 where one of its ports is - {DefaultPort} is. Started by systemd there " +
                                              "is no prompt; the command line is served over SSH alone.");
+            Switch(MeterSystemdUnit.SocketSwitch, "write the .socket unit beside it instead of starting the meter: its ports - Modbus/TLS, the " +
+                                            "web interface and SSH - held by systemd and handed over when it starts the meter (socket " +
+                                            "activation). They are open before the meter is and stay open while it restarts, and " +
+                                           $"{DefaultPort} wants no capability then.");
             Console.WriteLine();
 
             Say(NodeUsage.Wrap($"On Linux port {DefaultPort} is privileged: either start this as root, or allow the binary to bind " +
                                 "low ports once with setcap, or pick a port above 1024 with --port - or run it as the systemd " +
-                               $"service {MeterSystemdUnit.Switch} writes, which may.", "", ""));
+                               $"service {MeterSystemdUnit.Switch} writes, which may, with the port held by systemd as {MeterSystemdUnit.SocketSwitch} writes it.", "", ""));
             Console.WriteLine();
 
             Say(NodeUsage.Wrap("Once it is up, the console is a prompt: 'help' lists what can be typed there, Tab completes it, " +
@@ -286,6 +290,7 @@ namespace cloud.charging.open.EnergyMeters.ModbusTLS.CLI
             var      verifyLog      = false;
             String?  verifyLogPath  = null;
             var      systemdUnit    = false;
+            var      systemdSocket  = false;
             var      selfTest       = false;
             var      selfTestRole   = SunSpecRoles.ReadOnly;
             var      verbose        = false;
@@ -538,6 +543,10 @@ namespace cloud.charging.open.EnergyMeters.ModbusTLS.CLI
                         systemdUnit = true;
                         break;
 
+                    case MeterSystemdUnit.SocketSwitch:
+                        systemdSocket = true;
+                        break;
+
                     case "--selftest":
                         selfTest = true;
                         if (NodeArguments.TryTakeValue(Arguments, ref i, out var role))
@@ -569,7 +578,7 @@ namespace cloud.charging.open.EnergyMeters.ModbusTLS.CLI
 
             // The files of --authorize-ssh-key are read here - but not for a
             // systemd unit, whose files are on the machine it is for.
-            if (!systemdUnit)
+            if (!systemdUnit && !systemdSocket)
             {
                 foreach (var (_, file) in sshKeys)
                 {
@@ -624,12 +633,28 @@ namespace cloud.charging.open.EnergyMeters.ModbusTLS.CLI
             serialNumber  = String.IsNullOrWhiteSpace(serialNumber) ? deviceName        : serialNumber.Trim();
             pfxPassword ??= DemoPfxPassword;
 
+            if (systemdUnit && systemdSocket)
+            {
+                Console.Error.WriteLine($"{MeterSystemdUnit.Switch} and {MeterSystemdUnit.SocketSwitch} write a unit each: one at a time!");
+                return 2;
+            }
+
             // --systemd-unit: the unit, for the machine it is for - which is
             // rarely this one, so nothing here is looked at, nor built.
             if (systemdUnit)
             {
                 Console.Out.Write(MeterSystemdUnit.Of(Arguments, IPPort.Parse(port), httpPort, sshPort, noSSH,
                                                       [ dataPath, pkiDirectory, MeterSystemdUnit.DirectoryOf(configFilePath) ]));
+                return 0;
+            }
+
+            // --systemd-socket: the ports of that unit, held by systemd and
+            // handed over when it starts the meter - 802 then wants no
+            // capability of the service, and stays open while it restarts.
+            if (systemdSocket)
+            {
+                Console.Out.Write(MeterSystemdUnit.SocketOf(IPPort.Parse(port), httpPort, sshPort, noSSH, anyAddress,
+                                                            listenAddress is null ? null : address));
                 return 0;
             }
 
