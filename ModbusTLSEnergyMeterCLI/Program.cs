@@ -28,6 +28,7 @@ using cloud.charging.open.protocols.WWCP.Node.Logging;
 using cloud.charging.open.protocols.WWCP.Node.CommandLine;
 using cloud.charging.open.protocols.WWCP.Node.Configuration;
 using cloud.charging.open.protocols.WWCP.Node.SecureShell;
+using cloud.charging.open.protocols.WWCP.Node.Systemd;
 
 using cloud.charging.open.EnergyMeters.ModbusTLS;
 using cloud.charging.open.EnergyMeters.ModbusTLS.Certificates;
@@ -121,7 +122,8 @@ namespace cloud.charging.open.EnergyMeters.ModbusTLS.CLI
                                       "[--ssh-port <number>]", "[--no-ssh]", "[--authorize-ssh-key <account>=<file>]",
                                       "[--config <file>]", "[--data <directory>]",
                                       "[--log-days <number>]",
-                                      "[--selftest [<role>]]", "[--verify-log]",
+                                      "[--selftest [<role>]]", "[--verify-log [<directory>]]",
+                                      "[--systemd-unit]",
                                       "[--verbose | --quiet]" ],
                                     usage,
                                     new String(' ', usage.Length)));
@@ -214,8 +216,9 @@ namespace cloud.charging.open.EnergyMeters.ModbusTLS.CLI
             Console.WriteLine();
 
             Console.WriteLine("Checking:");
-            Switch("--verify-log",           "do not serve: walk the log book on disk, check every line against the chain and the " +
-                                             "signature, and say what it found");
+            Switch("--verify-log [<dir>]",   "do not serve: walk the log book on disk, check every line against the chain and the " +
+                                             "signature, and say what it found. In the directory given, or where the meter writes " +
+                                             "it: logs/ below --data, or the directory systemd made for the service's logs");
             Switch("--selftest [<role>]",    "do not serve: connect to a meter that is already running, read its registers and print " +
                                             $"them. Role defaults to {SunSpecRoles.ReadOnly}.");
             Console.WriteLine();
@@ -225,8 +228,18 @@ namespace cloud.charging.open.EnergyMeters.ModbusTLS.CLI
             Switch("-q, --quiet",            "write only warnings and worse");
             Console.WriteLine();
 
+            Console.WriteLine("systemd:");
+            Switch(MeterSystemdUnit.Switch,  "write a systemd unit that starts this meter with the rest of this command line, instead " +
+                                             "of starting it: Type=notify, a user of its own, what it keeps in /var/lib/" +
+                                            $"{SystemdUnit.NameOf(MeterSystemdUnit.Usage)}, its log files and its log book in " +
+                                            $"/var/log/{SystemdUnit.NameOf(MeterSystemdUnit.Usage)}, and the capability to bind a " +
+                                            $"port below 1024 where one of its ports is - {DefaultPort} is. Started by systemd there " +
+                                             "is no prompt; the command line is served over SSH alone.");
+            Console.WriteLine();
+
             Say(NodeUsage.Wrap($"On Linux port {DefaultPort} is privileged: either start this as root, or allow the binary to bind " +
-                                "low ports once with setcap, or pick a port above 1024 with --port.", "", ""));
+                                "low ports once with setcap, or pick a port above 1024 with --port - or run it as the systemd " +
+                               $"service {MeterSystemdUnit.Switch} writes, which may.", "", ""));
             Console.WriteLine();
 
             Say(NodeUsage.Wrap("Once it is up, the console is a prompt: 'help' lists what can be typed there, Tab completes it, " +
@@ -271,6 +284,8 @@ namespace cloud.charging.open.EnergyMeters.ModbusTLS.CLI
             String?  dataPath       = null;
             Int32?   logKeepDays    = null;
             var      verifyLog      = false;
+            String?  verifyLogPath  = null;
+            var      systemdUnit    = false;
             var      selfTest       = false;
             var      selfTestRole   = SunSpecRoles.ReadOnly;
             var      verbose        = false;
@@ -379,12 +394,6 @@ namespace cloud.charging.open.EnergyMeters.ModbusTLS.CLI
                             if (at <= 0 || at == authorize.Length - 1 || !AuthorizedKeysStore.IsAccountName(authorize[..at]))
                             {
                                 NodeProgram.Say(Console.Error, $"--authorize-ssh-key wants <account>=<file>, and '{authorize}' is not that.");
-                                return 2;
-                            }
-
-                            if (!AuthorizedKeysStore.TryReadFile(authorize[(at + 1)..], out _, out var refused))
-                            {
-                                NodeProgram.Say(Console.Error, $"--authorize-ssh-key: {refused}");
                                 return 2;
                             }
 
@@ -521,6 +530,12 @@ namespace cloud.charging.open.EnergyMeters.ModbusTLS.CLI
 
                     case "--verify-log":
                         verifyLog = true;
+                        if (NodeArguments.TryTakeValue(Arguments, ref i, out var logBook))
+                            verifyLogPath = logBook;
+                        break;
+
+                    case MeterSystemdUnit.Switch:
+                        systemdUnit = true;
                         break;
 
                     case "--selftest":
@@ -549,6 +564,20 @@ namespace cloud.charging.open.EnergyMeters.ModbusTLS.CLI
                         PrintUsage();
                         return 2;
 
+                }
+            }
+
+            // The files of --authorize-ssh-key are read here - but not for a
+            // systemd unit, whose files are on the machine it is for.
+            if (!systemdUnit)
+            {
+                foreach (var (_, file) in sshKeys)
+                {
+                    if (!AuthorizedKeysStore.TryReadFile(file, out _, out var refused))
+                    {
+                        NodeProgram.Say(Console.Error, $"--authorize-ssh-key: {refused}");
+                        return 2;
+                    }
                 }
             }
 
@@ -595,6 +624,15 @@ namespace cloud.charging.open.EnergyMeters.ModbusTLS.CLI
             serialNumber  = String.IsNullOrWhiteSpace(serialNumber) ? deviceName        : serialNumber.Trim();
             pfxPassword ??= DemoPfxPassword;
 
+            // --systemd-unit: the unit, for the machine it is for - which is
+            // rarely this one, so nothing here is looked at, nor built.
+            if (systemdUnit)
+            {
+                Console.Out.Write(MeterSystemdUnit.Of(Arguments, IPPort.Parse(port), httpPort, sshPort, noSSH,
+                                                      [ dataPath, pkiDirectory, MeterSystemdUnit.DirectoryOf(configFilePath) ]));
+                return 0;
+            }
+
             #endregion
 
             // Where the PKI, the data and the configuration go unless told
@@ -602,6 +640,24 @@ namespace cloud.charging.open.EnergyMeters.ModbusTLS.CLI
             // so that the certificates do not end up in bin/ - where the next
             // "dotnet clean" would take the meter's identity with it.
             var root = NodeProgram.RepositoryRoot("ModbusTLSEnergyMeter.slnx");
+
+            // The log files and the log book: below the data, unless systemd
+            // made a directory for the service's logs and --data does not say
+            // where the data is.
+            var logPath = dataPath is null ? SystemdEnvironment.Current.LogsDirectory : null;
+
+            #region --verify-log: check the log instead of serving
+
+            // Before the PKI: the log book needs no certificate, and checked by
+            // hand - on a machine where the meter runs as a service, in a
+            // directory of no meter's - a first start's PKI would be built in
+            // the current directory for nothing.
+            if (verifyLog)
+                return VerifyLog(verifyLogPath
+                                     ?? logPath
+                                     ?? Path.Combine(dataPath ?? Path.Combine(root, "data"), ModbusTLSEnergyMeter.LogDirectoryName));
+
+            #endregion
 
             #region The PKI, built at the first start
 
@@ -668,13 +724,6 @@ namespace cloud.charging.open.EnergyMeters.ModbusTLS.CLI
 
             #endregion
 
-            #region --verify-log: check the log instead of serving
-
-            if (verifyLog)
-                return VerifyLog(dataPath ?? Path.Combine(root, "data"));
-
-            #endregion
-
             #region --selftest: be a client instead of a meter
 
             if (selfTest)
@@ -730,7 +779,8 @@ namespace cloud.charging.open.EnergyMeters.ModbusTLS.CLI
                                                                       Port:           sshPort,
                                                                       OnByDefault:    true,
                                                                       Authorize:      sshKeys,
-                                                                      SftpByDefault:  true)
+                                                                      SftpByDefault:  true),
+                                  LogPath:            logPath
                               );
             }
             catch (Exception e)
@@ -785,7 +835,7 @@ namespace cloud.charging.open.EnergyMeters.ModbusTLS.CLI
         }
 
 
-        #region (private static) VerifyLog(DataPath)
+        #region (private static) VerifyLog(LogBookPath)
 
         /// <summary>
         /// Walk the log book on disk and say whether it still leads to where it
@@ -797,10 +847,10 @@ namespace cloud.charging.open.EnergyMeters.ModbusTLS.CLI
         /// and starting a second meter on the same files would append to the
         /// very log being checked.
         /// </remarks>
-        private static Int32 VerifyLog(String DataPath)
+        private static Int32 VerifyLog(String LogBookPath)
         {
 
-            var path = Path.Combine(Path.GetFullPath(DataPath), ModbusTLSEnergyMeter.LogDirectoryName);
+            var path = Path.GetFullPath(LogBookPath);
 
             if (!Directory.Exists(path))
             {

@@ -376,7 +376,9 @@ registers, the second has to be refused.
 
 does not serve anything: it walks the log book on disk and checks every line
 against its own hash, the line before it and the signature, then says what it
-found and prints the head of the chain. What that is worth, and what it is not, is
+found and prints the head of the chain. It looks in `logs/` below `--data`, or
+in the directory given after it - `--verify-log /var/log/modbustlsenergymeter`
+for a meter running under systemd. What that is worth, and what it is not, is
 [in the library's README](libs/ModbusTLSEnergyMeter/README.md#and-it-is-signed).
 
 
@@ -389,7 +391,56 @@ Linux binding it takes either root or a capability granted once:
 sudo setcap cap_net_bind_service=+ep ModbusTLSEnergyMeterCLI/bin/Release/net11.0/ModbusTLSEnergyMeterCLI
 ```
 
-`--port` picks another one when neither is wanted.
+`--port` picks another one when neither is wanted - or run it under systemd,
+whose unit may bind it.
+
+
+## Running under systemd
+
+Step by step, from a fresh machine to a meter that starts at boot - building,
+the SSH key, the unit, the first password, the readers' certificates, updating
+and removing it: **[INSTALL-systemd.md](INSTALL-systemd.md)**. In short:
+
+```bash
+dotnet publish ModbusTLSEnergyMeterCLI --configuration Release --runtime linux-x64 --self-contained --output /opt/modbustlsenergymeter
+/opt/modbustlsenergymeter/ModbusTLSEnergyMeterCLI --systemd-unit --any --hostname meter7.lan \
+    --authorize-ssh-key root=/etc/modbustlsenergymeter/you.pub > /etc/systemd/system/modbustlsenergymeter.service
+mkdir -p /etc/modbustlsenergymeter; cp you.pub /etc/modbustlsenergymeter/
+systemctl daemon-reload
+systemctl enable --now modbustlsenergymeter
+journalctl -u modbustlsenergymeter -f
+```
+
+`--systemd-unit` writes the unit instead of starting the meter, and starts it
+with the rest of the command line; the files that names are not looked at,
+for they are on the machine the unit is for. The unit is WWCP_Node's - [its
+README says what each line is for](libs/WWCP_Node/README.md#running-under-systemd) -
+told the meter's ports: port 802 is below 1024, so the unit gives the meter
+`CAP_NET_BIND_SERVICE` and nothing else, and the meter runs as a user systemd
+makes for it. Where `--data`, `--pki` or `--config` name an absolute path, the
+unit makes it writable (`ReadWritePaths=`); a relative one lies in the state
+directory and needs nothing.
+
+Started by systemd, the meter
+
+- has **no prompt** at the console; its command line is served over SSH alone,
+- tells systemd `READY=1` once it listens, `STOPPING=1` when it is to stop, and
+  `WATCHDOG=1` where the unit asks for a watchdog,
+- keeps its PKI, its data and its configuration in
+  `/var/lib/modbustlsenergymeter`, for itself alone,
+- writes its log files and its log book to `/var/log/modbustlsenergymeter` -
+  unless `--data` says where its data is, then below that as anywhere else,
+- writes its log entries into the journal with their priority, from `<4>`
+  for a warning down to `<7>` for debug, and no time of its own - the banner
+  goes in as info,
+- and at a first start without `--authorize-ssh-key` puts the password, and
+  the private key made up for `root`, into
+  `/var/lib/modbustlsenergymeter/first-start.txt` (0600) instead of the
+  journal, which the groups adm and systemd-journal may read: read it once
+  with `sudo cat`, then delete it.
+
+The client certificates of the PKI the first start built are in
+`/var/lib/modbustlsenergymeter/pki`, readable by root.
 
 
 ## Reaching it from another machine
