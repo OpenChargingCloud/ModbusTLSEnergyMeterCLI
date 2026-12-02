@@ -388,7 +388,7 @@ for a meter running under systemd. What that is worth, and what it is not, is
 Linux binding it takes either root or a capability granted once:
 
 ```bash
-sudo setcap cap_net_bind_service=+ep ModbusTLSEnergyMeterCLI/bin/Release/net11.0/ModbusTLSEnergyMeterCLI
+sudo setcap cap_net_bind_service=+ep ModbusTLSEnergyMeterCLI/bin/Release/net11.0/cloud.charging.open.EnergyMeters.ModbusTLS.CLI
 ```
 
 `--port` picks another one when neither is wanted - or run it under systemd,
@@ -399,11 +399,11 @@ whose unit may bind it.
 
 Step by step, from a fresh machine to a meter that starts at boot - building,
 the SSH key, the unit, the first password, the readers' certificates, updating
-and removing it: **[INSTALL-systemd.md](INSTALL-systemd.md)**. In short:
+and removing it: **[docs/systemd.md](docs/systemd.md)**. In short:
 
 ```bash
 dotnet publish ModbusTLSEnergyMeterCLI --configuration Release --runtime linux-x64 --self-contained --output /opt/modbustlsenergymeter
-/opt/modbustlsenergymeter/ModbusTLSEnergyMeterCLI --systemd-unit --any --hostname meter7.lan \
+/opt/modbustlsenergymeter/cloud.charging.open.EnergyMeters.ModbusTLS.CLI --systemd-unit --any --hostname meter7.lan \
     --authorize-ssh-key root=/etc/modbustlsenergymeter/you.pub > /etc/systemd/system/modbustlsenergymeter.service
 mkdir -p /etc/modbustlsenergymeter; cp you.pub /etc/modbustlsenergymeter/
 systemctl daemon-reload
@@ -448,7 +448,7 @@ Modbus/TLS, the web interface, SSH and - where the meter's configuration file
 switches it on - the WebSocket server of what reads the meter. The ports then
 stay open while the meter restarts, a reader that connects meanwhile waits
 rather than being refused, and 802 is bound by systemd - see
-[INSTALL-systemd.md](INSTALL-systemd.md#holding-the-ports-in-systemd-optional).
+[docs/systemd.md](docs/systemd.md#holding-the-ports-in-systemd-optional).
 
 
 ## Reaching it from another machine

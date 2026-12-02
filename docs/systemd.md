@@ -1,13 +1,34 @@
-# Installing the meter as a systemd service
+# The meter as a systemd service
 
 From a fresh Linux machine to a meter that starts at boot, runs as a user of
 its own and is reached over the network. What each line of the unit does is in
-[WWCP_Node's README](libs/WWCP_Node/README.md#running-under-systemd), what the
+[WWCP_Node's README](../libs/WWCP_Node/README.md#running-under-systemd), what the
 meter does differently under systemd in
-[the README](README.md#running-under-systemd).
+[the README](../README.md#running-under-systemd).
 
 The commands below call the service `modbustlsenergymeter`, the machine
 `meter7.lan` with the address `192.168.7.20`, and run as root (`sudo -i`).
+
+
+## What the service does
+
+- **`Type=notify`.** The meter tells systemd `READY=1` once Modbus/TLS, the web
+  interface and SSH listen, so `systemctl start` - and every unit ordered after
+  it - waits for that, not just for the process. Told to stop, it says
+  `STOPPING=1`.
+- **The watchdog.** With `WatchdogSec=` in the unit, the meter checks in at
+  half that interval, and systemd restarts it when the check-ins stop.
+- **The journal.** Every line carries its priority:
+  `journalctl -u modbustlsenergymeter -p warning` shows warnings and worse.
+- **Its own files.** Its configuration, accounts, PKI and SSH host key go to
+  `/var/lib/modbustlsenergymeter`, its log files and its log book to
+  `/var/log/modbustlsenergymeter`. Both belong to the service alone.
+- **No prompt.** systemd gives the meter no terminal; its command line is
+  served over SSH alone, on port 22351 by default.
+- **Hardening.** It runs as a user made for it (`DynamicUser=yes`) and sees
+  the rest of the system read-only. Its one capability is
+  `CAP_NET_BIND_SERVICE`, for Modbus/TLS on 802; with the ports held by
+  systemd (below) it needs none for 802 at all.
 
 
 ## 1. What the machine needs
@@ -34,8 +55,9 @@ dotnet publish ModbusTLSEnergyMeterCLI --configuration Release --runtime linux-x
 64-bit ARM boards. Built on another machine, copy `/opt/modbustlsenergymeter`
 over as it is, to the same path.
 
-`/opt/modbustlsenergymeter` holds the program alone. Nothing is ever written
-there: the service may not, and an update replaces it whole.
+The program is `/opt/modbustlsenergymeter/cloud.charging.open.EnergyMeters.ModbusTLS.CLI`.
+`/opt/modbustlsenergymeter` holds it alone. Nothing is ever written there: the
+service may not, and an update replaces it whole.
 
 
 ## 3. Bring your SSH key
@@ -54,7 +76,7 @@ you, and you have to read its private half off the machine (step 6).
 ## 4. Write the unit
 
 ```bash
-/opt/modbustlsenergymeter/ModbusTLSEnergyMeterCLI --systemd-unit --any \
+/opt/modbustlsenergymeter/cloud.charging.open.EnergyMeters.ModbusTLS.CLI --systemd-unit --any \
     --hostname meter7.lan --ip 192.168.7.20 \
     --authorize-ssh-key root=/etc/modbustlsenergymeter/you.pub \
     > /etc/systemd/system/modbustlsenergymeter.service
@@ -73,7 +95,8 @@ Everything after `--systemd-unit` is what the service starts the meter with:
   capability the unit grants; an absolute path given to `--data`, `--pki` or
   `--config` is made writable.
 
-Have a look at the unit before you start it - it is meant to be read.
+Have a look at the unit before you start it - it is meant to be read. To turn
+the watchdog on, uncomment `WatchdogSec=30s` in it.
 
 
 ## 5. Start it
@@ -139,7 +162,7 @@ CAs, and whoever has those issues themselves any role.
 Whether a reader gets through, asked from the meter's own machine:
 
 ```bash
-/opt/modbustlsenergymeter/ModbusTLSEnergyMeterCLI --selftest --pki /var/lib/modbustlsenergymeter/pki --port 802
+/opt/modbustlsenergymeter/cloud.charging.open.EnergyMeters.ModbusTLS.CLI --selftest --pki /var/lib/modbustlsenergymeter/pki --port 802
 ```
 
 
@@ -150,7 +173,7 @@ The log book - the entries that are evidence, signed and chained - is in
 Metrological log page of the web interface checks it, and so does
 
 ```bash
-/opt/modbustlsenergymeter/ModbusTLSEnergyMeterCLI --verify-log /var/log/modbustlsenergymeter
+/opt/modbustlsenergymeter/cloud.charging.open.EnergyMeters.ModbusTLS.CLI --verify-log /var/log/modbustlsenergymeter
 ```
 
 
@@ -162,7 +185,7 @@ with the same address switches as the service, `--any` or `--listen`, and the
 same ports:
 
 ```bash
-/opt/modbustlsenergymeter/ModbusTLSEnergyMeterCLI --systemd-socket --any \
+/opt/modbustlsenergymeter/cloud.charging.open.EnergyMeters.ModbusTLS.CLI --systemd-socket --any \
     > /etc/systemd/system/modbustlsenergymeter.socket
 systemctl daemon-reload
 systemctl stop modbustlsenergymeter
@@ -170,8 +193,8 @@ systemctl enable --now modbustlsenergymeter.socket
 systemctl start modbustlsenergymeter
 ```
 
-The meter is stopped first: while it runs it has the ports, and systemd could
-not bind them.
+The meter is stopped first: while it runs, systemd refuses to start the socket
+unit (`Socket service modbustlsenergymeter.service already active, refusing`).
 
 It holds Modbus/TLS (802), the web interface and SSH - on 127.0.0.1, or
 with `--any` on every address of IPv4 and IPv6. Then
@@ -192,7 +215,7 @@ another port, later, the `.socket` unit is written again:
 ```bash
 systemctl stop modbustlsenergymeter.socket
 systemctl stop modbustlsenergymeter
-/opt/modbustlsenergymeter/ModbusTLSEnergyMeterCLI --systemd-socket --any \
+/opt/modbustlsenergymeter/cloud.charging.open.EnergyMeters.ModbusTLS.CLI --systemd-socket --any \
     > /etc/systemd/system/modbustlsenergymeter.socket
 systemctl daemon-reload
 systemctl start modbustlsenergymeter.socket
@@ -208,6 +231,18 @@ names every socket that no listener of the meter took.
 With the socket enabled, `systemctl stop modbustlsenergymeter` alone does not
 keep the meter stopped - the next connection starts it again. Stop the
 socket first, as updating and removing below say.
+
+
+## Reloading
+
+```bash
+systemctl reload modbustlsenergymeter
+```
+
+opens the log file anew - for logrotate - and reads the certificates, the
+connections and the accepted chains again, without a restart. Not the ports,
+nor anything else of the configuration file: that needs
+`systemctl restart modbustlsenergymeter`.
 
 
 ## Updating
@@ -231,6 +266,11 @@ book - is in `/var/lib` and `/var/log` and stays as it is. Write the unit again
 (step 4) only to change what the meter is started with, and
 `systemctl daemon-reload` after it.
 
+A unit written before the program was called
+`cloud.charging.open.EnergyMeters.ModbusTLS.CLI` starts
+`/opt/modbustlsenergymeter/ModbusTLSEnergyMeterCLI`, which an update no longer
+brings: write it again (step 4, and the socket unit too where there is one).
+
 
 ## Removing it
 
@@ -252,3 +292,43 @@ evidence:
 rm -rf /var/lib/private/modbustlsenergymeter /var/log/private/modbustlsenergymeter \
        /var/lib/modbustlsenergymeter /var/log/modbustlsenergymeter
 ```
+
+
+## When something is wrong
+
+`systemctl status modbustlsenergymeter` and
+`journalctl -u modbustlsenergymeter -p warning` say first what went wrong.
+
+| What you see | What it means |
+|---|---|
+| `status=203/EXEC` | The unit starts a program that is not there - a unit from before the program's new name, or `/opt/modbustlsenergymeter` copied elsewhere. Write the unit again (step 4). |
+| Exit status 1 or 2, and systemd does not restart it | The meter refused its command line or its configuration, or a port is held by somebody else. Starting again changes none of that, so the unit does not; the reason is the last line in the journal. |
+| `systemctl enable --now modbustlsenergymeter.socket` fails, the journal says `Socket service modbustlsenergymeter.service already active, refusing` | The meter still runs. Stop it first, as above. |
+| `could not start: This meter has no valid Modbus/TLS certificate`, after `... its ECDSA P-256 key cannot be presented over TLS by this machine` | A unit without `Environment=HOME=` - written by a version before that line. The user systemd makes up has no home, and .NET wants one for every TLS handshake. Write the unit again (step 4). |
+| `... nobody is accepted on it` in the journal | The socket unit holds a port that no listener of the meter has - the unit was written for other switches or another configuration than the meter runs with. Write it again with the same switches as the service. |
+| A reader refuses the meter's certificate | The name or address it dials is not in the meter certificate. Give `--hostname` and `--ip` as the readers dial it, and build the PKI again. |
+| `Read-only file system`, naming a path below `/opt/modbustlsenergymeter` | Something tried to write beside the program. Nothing of the meter should; please report it. |
+
+
+## Under the hood
+
+The meter does not use libsystemd. WWCP_Node speaks the protocol itself -
+environment variables, one datagram socket and file descriptors from 3 up - so
+every kind of node has it:
+
+- [SystemdEnvironment](../libs/WWCP_Node/WWCP_Node/Systemd/SystemdEnvironment.cs)
+  reads what systemd tells the process: `INVOCATION_ID`, `NOTIFY_SOCKET`,
+  `WATCHDOG_USEC`, `JOURNAL_STREAM`, `STATE_DIRECTORY`, `LOGS_DIRECTORY`,
+  `LISTEN_FDS`.
+- [SystemdNotifier](../libs/WWCP_Node/WWCP_Node/Systemd/SystemdNotifier.cs)
+  sends `READY=1`, `STOPPING=1` and `WATCHDOG=1`.
+- [SystemdSockets](../libs/WWCP_Node/WWCP_Node/Systemd/SystemdSockets.cs)
+  takes over the sockets of the `.socket` unit, and each listener takes its own
+  by its port. The meter's Modbus/TLS listener takes its socket with
+  `HandedOverSocketFor(Port, What)` and hands it to Hermod's
+  `ModbusTlsFrontend.ListenOn`.
+- [SystemdUnit](../libs/WWCP_Node/WWCP_Node/Systemd/SystemdUnit.cs) writes the
+  units; the meter's
+  [MeterSystemdUnit](../libs/ModbusTLSEnergyMeter/ModbusTLSEnergyMeter/CommandLine/MeterSystemdUnit.cs)
+  tells it its ports - 802 among them, for the capability - and the
+  `ListenStream=` lines of Modbus/TLS and of what reads the meter.

@@ -3,10 +3,12 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net11.0</TargetFramework>
+    <Features>$(Features);runtime-async=on</Features>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <ServerGarbageCollection>true</ServerGarbageCollection>
     <RootNamespace>cloud.charging.open.EnergyMeters.ModbusTLS.CLI</RootNamespace>
-    <AssemblyName>ModbusTLSEnergyMeterCLI</AssemblyName>
+    <AssemblyName>cloud.charging.open.EnergyMeters.ModbusTLS.CLI</AssemblyName>
     <!-- Not invariant. ChargyCore names a time zone by its IANA identifier in a
          static field ("Europe/Berlin"), and in invariant globalization that
          lookup throws while the type is being initialised - which takes the
