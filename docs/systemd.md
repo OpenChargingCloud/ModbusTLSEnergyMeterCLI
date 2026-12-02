@@ -36,8 +36,16 @@ The commands below call the service `modbustlsenergymeter`, the machine
 - Linux with **systemd 247 or newer** - Debian 11, Ubuntu 22.04, RHEL 9 and
   anything later. `systemctl --version` says which.
 - To build: the **.NET 11 SDK**, **Node 22.15 or newer** and git - on this
-  machine or on any other one, see step 2. To run: nothing, the build below
-  brings its .NET runtime along.
+  machine or on any other one, see step 2. To run: no .NET - the build below
+  brings its runtime along - but two packages a minimal system may lack:
+  **ICU** (`libicu76` on Debian 13, `libicu72` on Debian 12, `libicu` on
+  RHEL), without which the program aborts at once with exit status 134, even
+  for `--systemd-unit`; and **procps**, whose `/bin/kill` the unit reloads the
+  meter with.
+
+  ```sh
+  sudo apt install libicu76 procps
+  ```
 - Ports **802** (Modbus/TLS), **2351** (the web interface) and **22351** (the
   command line over SSH) open towards whoever reads and administers the meter.
 
@@ -301,7 +309,9 @@ rm -rf /var/lib/private/modbustlsenergymeter /var/log/private/modbustlsenergymet
 
 | What you see | What it means |
 |---|---|
-| `status=203/EXEC` | The unit starts a program that is not there - a unit from before the program's new name, or `/opt/modbustlsenergymeter` copied elsewhere. Write the unit again (step 4). |
+| `status=203/EXEC` when it starts | The unit starts a program that is not there - a unit from before the program's new name, or `/opt/modbustlsenergymeter` copied elsewhere. Write the unit again (step 4). |
+| Exit status 134 (`SIGABRT`), also for `--systemd-unit`, and `Couldn't find a valid ICU package` | ICU is missing. Install it (step 1). |
+| `systemctl reload modbustlsenergymeter` fails with `status=203/EXEC` | `/bin/kill` is missing. Install `procps` (step 1). |
 | Exit status 1 or 2, and systemd does not restart it | The meter refused its command line or its configuration, or a port is held by somebody else. Starting again changes none of that, so the unit does not; the reason is the last line in the journal. |
 | `systemctl enable --now modbustlsenergymeter.socket` fails, the journal says `Socket service modbustlsenergymeter.service already active, refusing` | The meter still runs. Stop it first, as above. |
 | `could not start: This meter has no valid Modbus/TLS certificate`, after `... its ECDSA P-256 key cannot be presented over TLS by this machine` | A unit without `Environment=HOME=` - written by a version before that line. The user systemd makes up has no home, and .NET wants one for every TLS handshake. Write the unit again (step 4). |
