@@ -8,14 +8,15 @@
 #   ./run.sh --help
 # lists what else it takes.
 #
+# Set CONFIGURATION=Release to run a Release build instead of Debug.
+#
 # The registered mbaps port 802 is privileged on Linux: either run this as
 # root, or allow the binary to bind low ports once with
 #   sudo setcap cap_net_bind_service=+ep ModbusTLSEnergyMeterCLI/bin/Release/net11.0/cloud.charging.open.EnergyMeters.ModbusTLS.CLI
 # or pick a port above 1024.
 
-set -e
+set -eu
 
 cd "$(dirname "$0")"
 
-#dotnet run --no-build --no-restore --project ModbusTLSEnergyMeterCLI -c Release -- "$@"
-dotnet run --no-build --no-restore --project ModbusTLSEnergyMeterCLI -- "$@"
+dotnet run --no-build --no-restore --project ModbusTLSEnergyMeterCLI --configuration "${CONFIGURATION:-Debug}" -- "$@"

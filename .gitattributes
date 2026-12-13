@@ -1,0 +1,4 @@
+# Enforce LF for shell scripts and GitHub workflows so Windows checkouts
+# never break Linux execution with /bin/bash^M.
+*.sh text eol=lf
+.github/workflows/*.yml text eol=lf

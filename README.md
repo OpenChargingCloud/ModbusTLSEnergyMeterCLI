@@ -30,11 +30,12 @@ test, a service or another program can host one without starting a process.
 ## Getting it running
 
 ```bash
-git clone --recurse-submodules https://github.com/OpenChargingCloud/ModbusTLSEnergyMeter.git
+git clone --recurse-submodules https://github.com/OpenChargingCloud/ModbusTLSEnergyMeterCLI.git
+cd ModbusTLSEnergyMeterCLI
 ```
 
 ```bash
-dotnet build ModbusTLSEnergyMeter/ModbusTLSEnergyMeter.slnx
+dotnet build ModbusTLSEnergyMeter.slnx
 ```
 
 ```bash

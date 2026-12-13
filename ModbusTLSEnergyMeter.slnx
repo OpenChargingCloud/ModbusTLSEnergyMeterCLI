@@ -26,4 +26,5 @@
     <Project Path="libs/Urdr/UrdrTests/UrdrTests.csproj" />
   </Folder>
   <Project Path="ModbusTLSEnergyMeterCLI/ModbusTLSEnergyMeterCLI.csproj" />
+  <Project Path="ModbusTLSEnergyMeterCLITests/ModbusTLSEnergyMeterCLITests.csproj" />
 </Solution>

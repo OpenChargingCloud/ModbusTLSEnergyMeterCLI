@@ -53,8 +53,8 @@ The commands below call the service `modbustlsenergymeter`, the machine
 ## 2. Build it
 
 ```bash
-git clone --recurse-submodules https://github.com/OpenChargingCloud/ModbusTLSEnergyMeter.git
-cd ModbusTLSEnergyMeter
+git clone --recurse-submodules https://github.com/OpenChargingCloud/ModbusTLSEnergyMeterCLI.git
+cd ModbusTLSEnergyMeterCLI
 dotnet publish ModbusTLSEnergyMeterCLI --configuration Release --runtime linux-x64 --self-contained \
     --output /opt/modbustlsenergymeter
 ```
@@ -256,7 +256,7 @@ nor anything else of the configuration file: that needs
 ## Updating
 
 ```bash
-cd ModbusTLSEnergyMeter
+cd ModbusTLSEnergyMeterCLI
 git pull --recurse-submodules
 systemctl stop modbustlsenergymeter
 rm -rf /opt/modbustlsenergymeter

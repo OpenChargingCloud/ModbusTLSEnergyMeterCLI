@@ -17,13 +17,14 @@
 
 #region Usings
 
-using System.Globalization;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
 
 using org.GraphDefined.Vanaheimr.Hermod;
 using org.GraphDefined.Vanaheimr.Hermod.Modbus;
 using org.GraphDefined.Vanaheimr.Hermod.SunSpecModbusTLS.Common;
+
+using cloud.charging.open.EnergyMeters.ModbusTLS;
 
 using HermodModbusTCPClient = org.GraphDefined.Vanaheimr.Hermod.Modbus.ModbusTCPClient;
 using HermodIPAddress       = org.GraphDefined.Vanaheimr.Hermod.IPAddress;
@@ -90,8 +91,8 @@ namespace cloud.charging.open.EnergyMeters.ModbusTLS.CLI
                 return 2;
             }
 
-            X509Certificate2[]  clientChain;
-            X509Certificate2    expectedMeterCertificate;
+            X509Certificate2[]?  clientChain               = null;
+            X509Certificate2?    expectedMeterCertificate  = null;
 
             try
             {
@@ -100,6 +101,12 @@ namespace cloud.charging.open.EnergyMeters.ModbusTLS.CLI
             }
             catch (Exception e)
             {
+
+                if (clientChain is not null)
+                    foreach (var certificate in clientChain)
+                        certificate.Dispose();
+
+                expectedMeterCertificate?.Dispose();
 
                 Console.Error.WriteLine($"The certificates could not be read: {e.Message}");
 
@@ -112,120 +119,130 @@ namespace cloud.charging.open.EnergyMeters.ModbusTLS.CLI
 
             #endregion
 
-            Console.WriteLine();
-            Console.WriteLine($"  reading        {Address}:{Port}");
-            Console.WriteLine($"  as             {Role}");
-            Console.WriteLine($"  client cert    {clientChain[0].Subject}");
-            Console.WriteLine();
-
-            using var client = new HermodModbusTCPClient(
-
-                                   HermodIPAddress.FromDotNet(Address),
-                                   IPPort.Parse(Port),
-
-                                   UnitAddress:                 1,
-
-                                   // Hermod's Modbus client counts registers the
-                                   // way the specification writes them down, from
-                                   // one, and puts address-1 on the wire. SunSpec
-                                   // addresses are absolute, so this puts it back.
-                                   StartingAddressOffset:       1,
-
-                                   RemoteCertificateValidator:  (sender,
-                                                                 certificate,
-                                                                 chain,
-                                                                 modbusClient,
-                                                                 policyErrors) => PinnedTo(certificate, expectedMeterCertificate),
-
-                                   ClientCert:                  clientChain[0],
-                                   ClientCertificateChain:      clientChain,
-                                   TLSProtocol:                 SslProtocols.Tls12 | SslProtocols.Tls13,
-                                   PreferIPv4:                  true,
-                                   RequestTimeout:              TimeSpan.FromSeconds(10),
-                                   MaxNumberOfRetries:          1
-
-                               );
-
             try
             {
 
-                var connected = await client.ReconnectAsync();
+                Console.WriteLine();
+                Console.WriteLine($"  reading        {Address}:{Port}");
+                Console.WriteLine($"  as             {Role}");
+                Console.WriteLine($"  client cert    {clientChain[0].Subject}");
+                Console.WriteLine();
 
-                if (!connected.IsSuccess)
-                {
+                using var client = new HermodModbusTCPClient(
 
-                    Console.Error.WriteLine("Could not connect: " +
-                                            String.Join(", ", connected.Errors.Select(error => error.ToString())));
-                    Console.Error.WriteLine();
-                    Console.Error.WriteLine("A meter that is running but refuses the handshake usually means the");
-                    Console.Error.WriteLine("certificates on both sides come from different PKIs - check --pki.");
+                                       HermodIPAddress.FromDotNet(Address),
+                                       IPPort.Parse(Port),
 
-                    return 1;
+                                       UnitAddress:                 1,
 
-                }
+                                       // Hermod's Modbus client counts registers the
+                                       // way the specification writes them down, from
+                                       // one, and puts address-1 on the wire. SunSpec
+                                       // addresses are absolute, so this puts it back.
+                                       StartingAddressOffset:       1,
 
-                // A role the meter does not know - the NO-ROLE certificate above
-                // all - must be refused, so for those the refusal is the pass.
-                var mayRead = SunSpecRoles.IsMandatoryRole(Role);
+                                       RemoteCertificateValidator:  (sender,
+                                                                     certificate,
+                                                                     chain,
+                                                                     modbusClient,
+                                                                     policyErrors) => PinnedTo(certificate, expectedMeterCertificate),
 
-                UInt16[] registers;
+                                       ClientCert:                  clientChain[0],
+                                       ClientCertificateChain:      clientChain,
+                                       TLSProtocol:                 SslProtocols.Tls12 | SslProtocols.Tls13,
+                                       PreferIPv4:                  true,
+                                       RequestTimeout:              TimeSpan.FromSeconds(10),
+                                       MaxNumberOfRetries:          1
+
+                                   );
 
                 try
                 {
 
-                    var response = await client.ReadHoldingRegisters(
-                                             SunSpecMeterMap.BaseAddress,
-                                             SunSpecMeterMap.RegisterCount
-                                         );
+                    var connected = await client.ReconnectAsync();
 
-                    registers = response.HoldingRegisters.ToArray();
+                    if (!connected.IsSuccess)
+                    {
+
+                        Console.Error.WriteLine("Could not connect: " +
+                                                String.Join(", ", connected.Errors.Select(error => error.ToString())));
+                        Console.Error.WriteLine();
+                        Console.Error.WriteLine("A meter that is running but refuses the handshake usually means the");
+                        Console.Error.WriteLine("certificates on both sides come from different PKIs - check --pki.");
+
+                        return 1;
+
+                    }
+
+                    // A role the meter does not know - the NO-ROLE certificate above
+                    // all - must be refused, so for those the refusal is the pass.
+                    var mayRead = SunSpecRoles.IsMandatoryRole(Role);
+
+                    UInt16[] registers;
+
+                    try
+                    {
+
+                        var response = await client.ReadHoldingRegisters(
+                                                 SunSpecMeterMap.BaseAddress,
+                                                 SunSpecMeterMap.RegisterCount
+                                             );
+
+                        registers = response.HoldingRegisters.ToArray();
+
+                    }
+                    catch (ModbusException e)
+                    {
+                        return Refused(Role, mayRead, e.Code);
+                    }
+
+                    if (!mayRead)
+                    {
+                        Console.Error.WriteLine($"The meter let '{Role}' read, although it is not one of the roles a meter must accept!");
+                        Console.Error.WriteLine("That is a hole in the authorization policy, not a passing test.");
+                        return 1;
+                    }
+
+                    if (registers.Length != SunSpecMeterMap.RegisterCount)
+                    {
+                        Console.Error.WriteLine($"Asked for {SunSpecMeterMap.RegisterCount} registers, got {registers.Length}.");
+                        return 1;
+                    }
+
+                    if (registers[SunSpecMeterMap.OffMarker]     != (UInt16) (SunSpecMeterMap.SunSpecMarker >> 16) ||
+                        registers[SunSpecMeterMap.OffMarker + 1] != (UInt16) (SunSpecMeterMap.SunSpecMarker & 0xFFFF))
+                    {
+                        Console.Error.WriteLine("The first two registers are not the SunSpec marker - this is not a SunSpec device.");
+                        return 1;
+                    }
+
+                    Print(registers);
+
+                    await client.Close();
+
+                    return 0;
 
                 }
-                catch (ArgumentException e) when (e.ParamName == "PDU")
+                catch (Exception e)
                 {
-                    // A Modbus exception response is two bytes where this client
-                    // expects a block of registers, and it gives up on the length
-                    // before it ever looks at the function code. So this, and not
-                    // a tidy result object, is how a refusal arrives here.
-                    return Refused(Role, mayRead);
-                }
 
-                if (!mayRead)
-                {
-                    Console.Error.WriteLine($"The meter let '{Role}' read, although it is not one of the roles a meter must accept!");
-                    Console.Error.WriteLine("That is a hole in the authorization policy, not a passing test.");
+                    Console.Error.WriteLine($"The meter could not be read: {e.Message}");
+
+                    if (Verbose)
+                        Console.Error.WriteLine(e);
+
                     return 1;
+
                 }
-
-                if (registers.Length != SunSpecMeterMap.RegisterCount)
-                {
-                    Console.Error.WriteLine($"Asked for {SunSpecMeterMap.RegisterCount} registers, got {registers.Length}.");
-                    return 1;
-                }
-
-                if (registers[SunSpecMeterMap.OffMarker]     != (UInt16) (SunSpecMeterMap.SunSpecMarker >> 16) ||
-                    registers[SunSpecMeterMap.OffMarker + 1] != (UInt16) (SunSpecMeterMap.SunSpecMarker & 0xFFFF))
-                {
-                    Console.Error.WriteLine("The first two registers are not the SunSpec marker - this is not a SunSpec device.");
-                    return 1;
-                }
-
-                Print(registers);
-
-                await client.Close();
-
-                return 0;
 
             }
-            catch (Exception e)
+            finally
             {
 
-                Console.Error.WriteLine($"The meter could not be read: {e.Message}");
+                foreach (var certificate in clientChain)
+                    certificate.Dispose();
 
-                if (Verbose)
-                    Console.Error.WriteLine(e);
-
-                return 1;
+                expectedMeterCertificate.Dispose();
 
             }
 
@@ -234,33 +251,31 @@ namespace cloud.charging.open.EnergyMeters.ModbusTLS.CLI
         #endregion
 
 
-        #region (private static) Refused(Role, MayRead)
+        #region (private static) Refused(Role, MayRead, ExceptionCode)
 
         /// <summary>
         /// The meter said no. Whether that is right depends on who asked.
         /// </summary>
-        private static Int32 Refused(String   Role,
-                                     Boolean  MayRead)
+        private static Int32 Refused(String               Role,
+                                     Boolean              MayRead,
+                                     ModbusExceptionCode  ExceptionCode)
         {
 
             if (MayRead)
             {
 
-                Console.Error.WriteLine($"The meter refused to be read by '{Role}', although that role may read everything.");
+                Console.Error.WriteLine($"The meter refused to be read by '{Role}' ({ExceptionCode}), although that role may read everything.");
                 Console.Error.WriteLine();
-                Console.Error.WriteLine("Two different things look like this, and the meter's own log tells them apart:");
-                Console.Error.WriteLine("  * it never let the connection in - the CA that issued this client certificate");
-                Console.Error.WriteLine("    is not one the meter accepts. Its log says 'chain status: PartialChain' or");
-                Console.Error.WriteLine("    'TLS handshake failed', and the Client trust page says which CAs it does accept.");
-                Console.Error.WriteLine("  * it let the connection in and refused the request - look for a line");
-                Console.Error.WriteLine("    beginning with 'RBAC DENY'.");
+                Console.Error.WriteLine("The TLS handshake succeeded, so the meter let the connection in and answered");
+                Console.Error.WriteLine("with a Modbus exception - check the meter's log for 'RBAC DENY' or an");
+                Console.Error.WriteLine("unexpected register range.");
 
                 return 1;
 
             }
 
-            Console.WriteLine("  refused        the meter answered with a Modbus exception, which is exactly what");
-            Console.WriteLine("                 must happen for a certificate carrying no role it knows.");
+            Console.WriteLine($"  refused        the meter answered with Modbus exception {ExceptionCode} (0x{(Byte) ExceptionCode:X2}),");
+            Console.WriteLine("                 which is exactly what must happen for a certificate carrying no role it knows.");
 
             return 0;
 
@@ -282,11 +297,11 @@ namespace cloud.charging.open.EnergyMeters.ModbusTLS.CLI
             var powerSF    = (Int16) Registers[SunSpecMeterMap.OffMeterW_SF];
             var energySF   = (Int16) Registers[SunSpecMeterMap.OffMeterWh_SF];
 
-            Console.WriteLine($"  manufacturer   {Text(Registers, SunSpecMeterMap.OffCommonMn,  16)}");
-            Console.WriteLine($"  model          {Text(Registers, SunSpecMeterMap.OffCommonMd,  16)}");
-            Console.WriteLine($"  options        {Text(Registers, SunSpecMeterMap.OffCommonOpt,  8)}");
-            Console.WriteLine($"  version        {Text(Registers, SunSpecMeterMap.OffCommonVr,   8)}");
-            Console.WriteLine($"  serial         {Text(Registers, SunSpecMeterMap.OffCommonSN,  16)}");
+            Console.WriteLine($"  manufacturer   {SunSpecRegisterDecoder.Text(Registers, SunSpecMeterMap.OffCommonMn,  16)}");
+            Console.WriteLine($"  model          {SunSpecRegisterDecoder.Text(Registers, SunSpecMeterMap.OffCommonMd,  16)}");
+            Console.WriteLine($"  options        {SunSpecRegisterDecoder.Text(Registers, SunSpecMeterMap.OffCommonOpt,  8)}");
+            Console.WriteLine($"  version        {SunSpecRegisterDecoder.Text(Registers, SunSpecMeterMap.OffCommonVr,   8)}");
+            Console.WriteLine($"  serial         {SunSpecRegisterDecoder.Text(Registers, SunSpecMeterMap.OffCommonSN,  16)}");
             Console.WriteLine($"  unit address   {Registers[SunSpecMeterMap.OffCommonDA]}");
             Console.WriteLine($"  model          {Registers[SunSpecMeterMap.OffMeterId]} (length {Registers[SunSpecMeterMap.OffMeterLen]})");
             Console.WriteLine();
@@ -301,15 +316,15 @@ namespace cloud.charging.open.EnergyMeters.ModbusTLS.CLI
                      })
             {
                 Console.WriteLine($"  {name,-12} " +
-                                  $"{Scaled((Int16) Registers[voltage], voltageSF, "V"),11} " +
-                                  $"{Scaled((Int16) Registers[current], currentSF, "A"),12} " +
-                                  $"{Scaled((Int16) Registers[power],   powerSF,   "W"),13}");
+                                  $"{SunSpecRegisterDecoder.FormatScaled((Int16) Registers[voltage], voltageSF, "V"),11} " +
+                                  $"{SunSpecRegisterDecoder.FormatScaled((Int16) Registers[current], currentSF, "A"),12} " +
+                                  $"{SunSpecRegisterDecoder.FormatScaled((Int16) Registers[power],   powerSF,   "W"),13}");
             }
 
             Console.WriteLine();
-            Console.WriteLine($"  frequency      {Scaled((Int16) Registers[SunSpecMeterMap.OffMeterHz], frequencySF, "Hz")}");
-            Console.WriteLine($"  exported       {Scaled(UInt32At(Registers, SunSpecMeterMap.OffMeterTotWhExp), energySF, "Wh")}");
-            Console.WriteLine($"  imported       {Scaled(UInt32At(Registers, SunSpecMeterMap.OffMeterTotWhImp), energySF, "Wh")}");
+            Console.WriteLine($"  frequency      {SunSpecRegisterDecoder.FormatScaled((Int16) Registers[SunSpecMeterMap.OffMeterHz], frequencySF, "Hz")}");
+            Console.WriteLine($"  exported       {SunSpecRegisterDecoder.FormatScaled(SunSpecRegisterDecoder.UInt32At(Registers, SunSpecMeterMap.OffMeterTotWhExp), energySF, "Wh")}");
+            Console.WriteLine($"  imported       {SunSpecRegisterDecoder.FormatScaled(SunSpecRegisterDecoder.UInt32At(Registers, SunSpecMeterMap.OffMeterTotWhImp), energySF, "Wh")}");
             Console.WriteLine();
 
             var mode = (SunSpecMeterMode) Registers[SunSpecMeterMap.OffMeterMeterMode];
@@ -323,58 +338,6 @@ namespace cloud.charging.open.EnergyMeters.ModbusTLS.CLI
                 Console.WriteLine("                 reading zero because the sun is down, which is what this meter is for");
 
             Console.WriteLine();
-
-        }
-
-        #endregion
-
-        #region (private static) Text   (Registers, Offset, Length)
-
-        /// <summary>
-        /// A SunSpec string: ASCII, two characters per register, padded with NUL.
-        /// </summary>
-        private static String Text(UInt16[]  Registers,
-                                   UInt16    Offset,
-                                   Int32     Length)
-        {
-
-            var bytes = new Byte[Length * 2];
-
-            for (var i = 0; i < Length; i++)
-            {
-                bytes[2 * i]     = (Byte) (Registers[Offset + i] >> 8);
-                bytes[2 * i + 1] = (Byte) (Registers[Offset + i] & 0xFF);
-            }
-
-            return System.Text.Encoding.ASCII.GetString(bytes).TrimEnd('\0', ' ');
-
-        }
-
-        #endregion
-
-        #region (private static) UInt32At(Registers, Offset)
-
-        private static UInt32 UInt32At(UInt16[]  Registers,
-                                       UInt16    Offset)
-
-            => ((UInt32) Registers[Offset] << 16) | Registers[Offset + 1];
-
-        #endregion
-
-        #region (private static) Scaled (Value, ScaleFactor, Unit)
-
-        /// <summary>
-        /// A SunSpec value and its decimal scale factor, as the number it means.
-        /// </summary>
-        private static String Scaled(Int64   Value,
-                                     Int16   ScaleFactor,
-                                     String  Unit)
-        {
-
-            var scaled    = Value * Math.Pow(10, ScaleFactor);
-            var decimals  = Math.Max(0, -ScaleFactor);
-
-            return $"{scaled.ToString($"F{decimals}", CultureInfo.InvariantCulture)} {Unit}";
 
         }
 
@@ -395,24 +358,39 @@ namespace cloud.charging.open.EnergyMeters.ModbusTLS.CLI
                                                           String  IssuingCAName)
         {
 
-            var certificates      = X509CertificateLoader.LoadPkcs12CollectionFromFile(
-                                        Path,
-                                        Password,
-                                        X509KeyStorageFlags.UserKeySet | X509KeyStorageFlags.Exportable
-                                    ).
-                                    OfType<X509Certificate2>().
-                                    ToArray();
+            var certificates = X509CertificateLoader.LoadPkcs12CollectionFromFile(
+                                   Path,
+                                   Password,
+                                   X509KeyStorageFlags.UserKeySet
+                               ).
+                               OfType<X509Certificate2>().
+                               ToArray();
 
-            var clientCertificate = certificates.Single(certificate =>  certificate.HasPrivateKey &&
-                                                                       !IsCertificateAuthority(certificate));
+            try
+            {
 
-            var issuingCA         = certificates.Single(certificate =>  IsCertificateAuthority(certificate) &&
-                                                                        certificate.Subject.Contains(IssuingCAName, StringComparison.Ordinal));
+                var clientCertificate = certificates.Single(certificate =>  certificate.HasPrivateKey &&
+                                                                           !IsCertificateAuthority(certificate));
 
-            return [
-                clientCertificate,
-                issuingCA
-            ];
+                var issuingCA         = certificates.Single(certificate =>  IsCertificateAuthority(certificate) &&
+                                                                            certificate.Subject.Contains(IssuingCAName, StringComparison.Ordinal));
+
+                foreach (var certificate in certificates)
+                    if (!ReferenceEquals(certificate, clientCertificate) && !ReferenceEquals(certificate, issuingCA))
+                        certificate.Dispose();
+
+                return [
+                    clientCertificate,
+                    issuingCA
+                ];
+
+            }
+            catch
+            {
+                foreach (var certificate in certificates)
+                    certificate.Dispose();
+                throw;
+            }
 
         }
 

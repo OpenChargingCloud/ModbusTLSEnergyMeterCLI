@@ -18,6 +18,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="ModbusTLSEnergyMeterCLITests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\libs\ModbusTLSEnergyMeter\ModbusTLSEnergyMeter\ModbusTLSEnergyMeter.csproj" />
     <ProjectReference Include="..\libs\Hermod\Hermod\Hermod.csproj" />
     <ProjectReference Include="..\libs\Norn\Norn\Norn.csproj" />
