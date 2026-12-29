@@ -75,7 +75,8 @@ jobs:
 
       # Every test project in the solution, which is what makes this different
       # from the gate: ModbusTLSEnergyMeterTests and ModbusTLSEnergyMeterCLITests
-      # plus Styx, Hermod, Norn, Urdr, WWCP_Node and ChargyCore, all against each
+      # plus Styx, Hermod, Norn, Urdr, WWCP_Node, ChargyCore, MetrologicalCBOR.NET,
+      # COSE.NET, DCC.NET and TOTP.NET, all against each
       # other at the versions pinned here.
       #
       # Three categories left out, and they are somebody else's decision rather
@@ -191,12 +192,22 @@ jobs:
       # before anything moves, so that afterwards each one can be asked how far
       # it went. --remote ignores the sha recorded here and takes the tip of
       # each submodule's remote HEAD — the URL in .gitmodules, which for all
-      # eight is GitHub. Not --recursive: none of them has submodules of its own.
+      # twelve is GitHub. Not --recursive: the MetrologicalCBOR.NET that
+      # COSE.NET carries as a submodule of its own is not the one the build
+      # takes - Directory.Build.props points it at libs/MetrologicalCBOR.NET,
+      # which moves here like every other.
+      #
+      # The foreach then lays out, inside each moved submodule, the submodules
+      # its tip records, at the shas that tip pins. The checkout above only
+      # knew those of the pinned commits, so a submodule a tip has gained
+      # since would stay empty. Not a plain update --init --recursive: that
+      # would put every submodule moved above back to the sha recorded here.
       - name: Move every submodule to its tip
         shell: bash
         run: |
           git submodule status | awk '{ print $2, $1 }' > "$RUNNER_TEMP/pinned.txt"
           git submodule update --remote
+          git submodule foreach --quiet 'git submodule update --init --recursive'
           {
             echo '## The submodules at their tips'
             echo

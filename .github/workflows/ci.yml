@@ -103,7 +103,7 @@ jobs:
           node-version: '24.x'
 
       # The whole solution rather than only ModbusTLSEnergyMeterCLI: all
-      # projects across the CLI and the eight submodules, and "they still
+      # projects across the CLI and the twelve submodules, and "they still
       # compile together at these gitlinks" is the one statement this
       # repository is uniquely able to make.
       - name: Build

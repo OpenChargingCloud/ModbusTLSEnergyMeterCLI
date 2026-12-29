@@ -1,6 +1,26 @@
 <Project>
 
   <!--
+    One MetrologicalCBOR for the whole build.
+
+    Styx takes the MetrologicalCBOR.NET beside it, but COSE.NET carries one as
+    a submodule of its own and references that copy unless
+    MetrologicalCBORProject says otherwise. Built side by side, two projects
+    would produce one assembly, org.GraphDefined.Vanaheimr.MetrologicalCBOR,
+    twice - and a CBORValue of Styx's copy is no CBORValue to COSE's. So the
+    superproject pins MetrologicalCBOR.NET as libs/MetrologicalCBOR.NET, next
+    to Styx and COSE.NET, and every project takes that one. COSE.NET's
+    Directory.Build.props imports this file, which is how it reaches it; its
+    nested copy is checked out and left alone.
+
+    The property, not the rest of this file, is the superproject's own: the
+    provenance stamp below is the same in every repository that carries it.
+  -->
+  <PropertyGroup>
+    <MetrologicalCBORProject Condition="'$(MetrologicalCBORProject)' == ''">$(MSBuildThisFileDirectory)libs\MetrologicalCBOR.NET\MetrologicalCBOR\MetrologicalCBOR.csproj</MetrologicalCBORProject>
+  </PropertyGroup>
+
+  <!--
     Where this assembly came from, recorded while it is being built.
 
     A launcher that reads git at startup describes the working tree as it is at

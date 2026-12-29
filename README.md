@@ -510,6 +510,10 @@ again.
 | `libs/Norn/` | the NTS client |
 | `libs/Urdr/` | RFC 3161 time stamps, which WWCP_Node builds on |
 | `libs/Styx/` | collections, pipes, and the command line the prompt is built on |
+| `libs/MetrologicalCBOR.NET/` | CBOR with SI units and uncertainties, which Styx, COSE.NET and DCC.NET build on |
+| `libs/COSE.NET/` | COSE signatures and keys, for WWCP_Core and ChargyCore |
+| `libs/DCC.NET/` | digital calibration certificates of the PTB, for ChargyCore |
+| `libs/TOTP.NET/` | time-based one-time passwords, which Hermod signs in with |
 
 
 ### Acknowledgements
